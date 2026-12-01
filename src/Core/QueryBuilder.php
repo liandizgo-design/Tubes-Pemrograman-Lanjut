@@ -2,27 +2,47 @@
 declare(strict_types=1);
 
 class QueryBuilder
-
 {
     private const COLUMNS_BY_TABLE = [
-        'produk' => ['id_produk', 'tanggal_input', 'nama_produk', 'harga'],
-        'pelanggan' => ['nama_pelanggan', 'no_telepon', 'alamat'],
-        'transaksi' => [
-            'id_transaksi', 'tanggal_transaksi', 'nama_pelanggan',
-            'total_transaksi', 'metode_penjualan',
+        'pengguna' => [
+            'id_pengguna', 'nama', 'username', 'password_hash', 'role',
         ],
-        'detail_transaksi' => ['id_transaksi', 'id_produk', 'jumlah', 'subtotal'],
-        'stok' => ['id_stok', 'id_produk', 'jumlah_stok', 'tanggal_update'],
+        'pelanggan' => [
+            'id_pelanggan', 'nama_pelanggan', 'no_telepon', 'alamat', 'email',
+        ],
+        'produk' => [
+            'id_produk', 'nama_produk', 'deskripsi', 'harga',
+            'gambar', 'jumlah_stok', 'status_aktif', 'tanggal_input',
+        ],
+        'transaksi' => [
+            'id_transaksi', 'kode_pesanan', 'id_pelanggan',
+            'tanggal_transaksi', 'metode_penjualan', 'status',
+        ],
+        'detail_transaksi' => [
+            'id_transaksi', 'id_produk', 'jumlah', 'harga_satuan',
+        ],
+        'pembayaran' => [
+            'id_pembayaran', 'id_transaksi', 'id_pengguna', 'file_bukti',
+            'tanggal_upload', 'status_verifikasi', 'tanggal_verifikasi', 'catatan',
+        ],
+        'mutasi_stok' => [
+            'id_mutasi', 'id_produk', 'id_transaksi',
+            'jenis', 'jumlah', 'tanggal', 'keterangan',
+        ],
+        'profil_usaha' => [
+            'id_profil', 'nama_usaha', 'tentang', 'alamat', 'kontak_wa',
+            'jam_operasional', 'nama_bank', 'no_rekening', 'atas_nama',
+        ],
     ];
 
     private PDO $pdo;
     private ?string $table = null;
     private array $columns = [];
-
     private array $conditions = [];
     private array $ordering = [];
     private ?int $rowLimit = null;
     private bool $lockForUpdate = false;
+
     public function __construct(PDO $pdo)
     {
         $this->pdo = $pdo;
@@ -58,6 +78,7 @@ class QueryBuilder
 
         return $this;
     }
+
     public function where(string $column, string $operator, string|int|float $value): self
     {
         $operator = strtoupper(trim($operator));
@@ -74,7 +95,8 @@ class QueryBuilder
 
         return $this;
     }
-        public function orderBy(string $column, string $direction = 'ASC'): self
+
+    public function orderBy(string $column, string $direction = 'ASC'): self
     {
         $direction = strtoupper(trim($direction));
 
@@ -90,7 +112,8 @@ class QueryBuilder
 
         return $this;
     }
-        public function limit(int $rows): self
+
+    public function limit(int $rows): self
     {
         if ($rows < 1) {
             throw new ValidationException('Batas baris minimal satu.');
@@ -100,13 +123,14 @@ class QueryBuilder
 
         return $this;
     }
-     public function forUpdate(): self
+
+    public function forUpdate(): self
     {
         if (!$this->pdo->inTransaction()) {
             throw new ValidationException('forUpdate hanya boleh dipakai di dalam transaksi.');
         }
 
-        $this->lockForUpdate = true; 
+        $this->lockForUpdate = true;
 
         return $this;
     }
@@ -122,7 +146,8 @@ class QueryBuilder
 
         return $row === false ? null : $row;
     }
-        public function insert(array $data): int
+
+    public function insert(array $data): int
     {
         try {
             $allowedColumns = $this->getAllowedColumns();
@@ -154,7 +179,13 @@ class QueryBuilder
             $this->reset();
         }
     }
-        public function update(array $data): int
+
+    public function lastInsertId(): int
+    {
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    public function update(array $data): int
     {
         try {
             $allowedColumns = $this->getAllowedColumns();
@@ -184,7 +215,7 @@ class QueryBuilder
                 $clauses[] = $column . ' ' . $operator . ' ?';
                 $params[] = $value;
             }
-     
+
             $sql = 'UPDATE ' . $this->table
                 . ' SET ' . implode(', ', $assignments)
                 . ' WHERE ' . implode(' AND ', $clauses);
@@ -199,7 +230,8 @@ class QueryBuilder
             $this->reset();
         }
     }
-        public function delete(): int
+
+    public function delete(): int
     {
         try {
             $this->getAllowedColumns();
@@ -230,13 +262,14 @@ class QueryBuilder
             $this->reset();
         }
     }
-        public function getProdukDenganStok(string $idProduk): ?array
+
+    public function getProdukDenganStok(string $idProduk): ?array
     {
         try {
-            $sql = 'SELECT p.id_produk, p.nama_produk, s.jumlah_stok'
-                . ' FROM produk AS p'
-                . ' LEFT JOIN stok AS s ON s.id_produk = p.id_produk'
-                . ' WHERE p.id_produk = ?';
+            $sql = 'SELECT id_produk, tanggal_input, nama_produk, deskripsi,'
+                . ' harga, gambar, jumlah_stok, status_aktif'
+                . ' FROM produk'
+                . ' WHERE id_produk = ?';
 
             $statement = $this->pdo->prepare($sql);
             $statement->execute([$idProduk]);
@@ -250,14 +283,19 @@ class QueryBuilder
             $this->reset();
         }
     }
-            public function getDaftarProdukDenganStok(): array
+
+    public function getDaftarProdukDenganStok(bool $hanyaAktif = false): array
     {
         try {
-            $sql = 'SELECT p.id_produk, p.tanggal_input, p.nama_produk, p.harga,'
-                . ' s.id_stok, s.jumlah_stok, s.tanggal_update'
-                . ' FROM produk AS p'
-                . ' LEFT JOIN stok AS s ON s.id_produk = p.id_produk'
-                . ' ORDER BY p.id_produk ASC';
+            $sql = 'SELECT id_produk, tanggal_input, nama_produk, deskripsi,'
+                . ' harga, gambar, jumlah_stok, status_aktif'
+                . ' FROM produk';
+
+            if ($hanyaAktif) {
+                $sql .= ' WHERE status_aktif = 1';
+            }
+
+            $sql .= ' ORDER BY id_produk ASC';
 
             $statement = $this->pdo->prepare($sql);
             $statement->execute();
@@ -270,22 +308,35 @@ class QueryBuilder
             $this->reset();
         }
     }
-    
-        public function getRiwayatTransaksi(?string $idTransaksi = null): array
+
+    public function getRiwayatTransaksi(?int $idTransaksi = null, ?string $kodePesanan = null): array
     {
         try {
-            $sql = 'SELECT t.id_transaksi, t.tanggal_transaksi, t.nama_pelanggan,'
-                . ' t.metode_penjualan, t.total_transaksi,'
-                . ' d.id_produk, p.nama_produk, d.jumlah, d.subtotal'
+            $sql = 'SELECT t.id_transaksi, t.kode_pesanan, t.id_pelanggan,'
+                . ' pl.nama_pelanggan, pl.no_telepon, pl.alamat, pl.email,'
+                . ' t.tanggal_transaksi, t.metode_penjualan, t.status,'
+                . ' d.id_produk, p.nama_produk, d.jumlah, d.harga_satuan,'
+                . ' (d.jumlah * d.harga_satuan) AS subtotal'
                 . ' FROM transaksi AS t'
+                . ' INNER JOIN pelanggan AS pl ON pl.id_pelanggan = t.id_pelanggan'
                 . ' INNER JOIN detail_transaksi AS d ON d.id_transaksi = t.id_transaksi'
                 . ' INNER JOIN produk AS p ON p.id_produk = d.id_produk';
 
+            $clauses = [];
             $params = [];
 
             if ($idTransaksi !== null) {
-                $sql .= ' WHERE t.id_transaksi = ?';
+                $clauses[] = 't.id_transaksi = ?';
                 $params[] = $idTransaksi;
+            }
+
+            if ($kodePesanan !== null) {
+                $clauses[] = 't.kode_pesanan = ?';
+                $params[] = $kodePesanan;
+            }
+
+            if ($clauses !== []) {
+                $sql .= ' WHERE ' . implode(' AND ', $clauses);
             }
 
             $sql .= ' ORDER BY t.tanggal_transaksi DESC, t.id_transaksi DESC, d.id_produk ASC';
@@ -302,6 +353,42 @@ class QueryBuilder
         }
     }
 
+    public function getDaftarTransaksiRingkas(?string $status = null): array
+    {
+        try {
+            $sql = 'SELECT t.id_transaksi, t.kode_pesanan, t.id_pelanggan,'
+                . ' pl.nama_pelanggan, pl.no_telepon,'
+                . ' t.tanggal_transaksi, t.metode_penjualan, t.status,'
+                . ' COALESCE(SUM(d.jumlah), 0) AS total_item,'
+                . ' COALESCE(SUM(d.jumlah * d.harga_satuan), 0) AS total_transaksi'
+                . ' FROM transaksi AS t'
+                . ' INNER JOIN pelanggan AS pl ON pl.id_pelanggan = t.id_pelanggan'
+                . ' LEFT JOIN detail_transaksi AS d ON d.id_transaksi = t.id_transaksi';
+
+            $params = [];
+
+            if ($status !== null && $status !== '') {
+                $sql .= ' WHERE t.status = ?';
+                $params[] = $status;
+            }
+
+            $sql .= ' GROUP BY t.id_transaksi, t.kode_pesanan, t.id_pelanggan,'
+                . ' pl.nama_pelanggan, pl.no_telepon,'
+                . ' t.tanggal_transaksi, t.metode_penjualan, t.status'
+                . ' ORDER BY t.tanggal_transaksi DESC, t.id_transaksi DESC';
+
+            $statement = $this->pdo->prepare($sql);
+            $statement->execute($params);
+
+            return $statement->fetchAll();
+        } catch (PDOException $exception) {
+            error_log('Gagal memuat ringkasan transaksi: ' . $exception->getMessage());
+            throw new DatabaseException('Ringkasan transaksi belum bisa dimuat. Silakan coba lagi.');
+        } finally {
+            $this->reset();
+        }
+    }
+
     private function getAllowedColumns(): array
     {
         if ($this->table === null) {
@@ -310,7 +397,8 @@ class QueryBuilder
 
         return self::COLUMNS_BY_TABLE[$this->table];
     }
-        private function buatDatabaseException(
+
+    private function buatDatabaseException(
         PDOException $exception,
         string $pesanUmum
     ): DatabaseException {
@@ -336,7 +424,7 @@ class QueryBuilder
         $this->lockForUpdate = false;
     }
 
-        private function executeSelect(bool $firstOnly): PDOStatement
+    private function executeSelect(bool $firstOnly): PDOStatement
     {
         try {
             $allowedColumns = $this->getAllowedColumns();
@@ -372,7 +460,7 @@ class QueryBuilder
 
                 $sql .= ' FOR UPDATE';
             }
-            
+
             $statement = $this->pdo->prepare($sql);
             $statement->execute($params);
 
@@ -383,6 +471,5 @@ class QueryBuilder
         } finally {
             $this->reset();
         }
-    
     }
 }

@@ -3,42 +3,40 @@ declare(strict_types=1);
 
 class DetailTransaksi extends BaseEntity
 {
-    public const POLA_ID_TRANSAKSI = '/^[A-Z][A-Z0-9]{1,9}$/';
-    public const MAKS_JUMLAH = 2147483647; // batas tipe INT di MySQL
-    public const MAKS_SUBTOTAL = 9999999999.99;
+    public const MAKS_JUMLAH = 2147483647;
+    public const MAKS_HARGA = 9999999999.99;
 
-    private string $idTransaksi;
+    private ?int $idTransaksi = null;
     private string $idProduk;
     private int $jumlah;
-    private float $subtotal;
+    private float $hargaSatuan;
 
     public function __construct(
-        string $idTransaksi,
+        ?int $idTransaksi,
         string $idProduk,
         int $jumlah,
-        float $subtotal
+        float $hargaSatuan
     ) {
         $this->setIdTransaksi($idTransaksi);
         $this->setIdProduk($idProduk);
         $this->setJumlah($jumlah);
-        $this->setSubtotal($subtotal);
+        $this->setHargaSatuan($hargaSatuan);
     }
 
     /**
-     * Membuat detail dari object Produk; subtotal dihitung dari harga x jumlah.
-     * (object sebagai parameter, Week 2)
+     * Membuat detail dari object Produk dengan snapshot harga satuan saat transaksi.
      */
-    public static function dariProduk(string $idTransaksi, Produk $produk, int $jumlah): self
+    public static function dariProduk(?int $idTransaksi, Produk $produk, int $jumlah): self
     {
         return new self(
             $idTransaksi,
             $produk->getIdProduk(),
             $jumlah,
-            $produk->getHarga() * $jumlah
+            $produk->getHarga()
         );
     }
 
-    public function getIdTransaksi(): string
+    public function getIdTransaksi(): ?int
     {
         return $this->idTransaksi;
     }
@@ -53,22 +51,24 @@ class DetailTransaksi extends BaseEntity
         return $this->jumlah;
     }
 
-    public function getSubtotal(): float
+    public function getHargaSatuan(): float
     {
-        return $this->subtotal;
+        return $this->hargaSatuan;
     }
 
-    public function setIdTransaksi(string $idTransaksi): void
+    /** Atribut turunan (3NF): dihitung dinamis, tidak disimpan di tabel. */
+    public function getSubtotal(): float
     {
-        $id = strtoupper(trim($idTransaksi));
+        return round($this->hargaSatuan * $this->jumlah, 2);
+    }
 
-        if (preg_match(self::POLA_ID_TRANSAKSI, $id) !== 1) {
-            throw new ValidationException(
-                'ID transaksi harus 2-10 karakter: diawali huruf, lalu huruf kapital atau angka.'
-            );
+    public function setIdTransaksi(?int $idTransaksi): void
+    {
+        if ($idTransaksi !== null && $idTransaksi <= 0) {
+            throw new ValidationException('ID transaksi harus lebih dari 0.');
         }
 
-        $this->idTransaksi = $id;
+        $this->idTransaksi = $idTransaksi;
     }
 
     public function setIdProduk(string $idProduk): void
@@ -96,36 +96,41 @@ class DetailTransaksi extends BaseEntity
         $this->jumlah = $jumlah;
     }
 
-    public function setSubtotal(float $subtotal): void
+    public function setHargaSatuan(float $hargaSatuan): void
     {
-        if (is_nan($subtotal) || is_infinite($subtotal)) {
-            throw new ValidationException('Subtotal harus berupa angka yang valid.');
+        if (is_nan($hargaSatuan) || is_infinite($hargaSatuan)) {
+            throw new ValidationException('Harga satuan harus berupa angka yang valid.');
         }
-        if ($subtotal < 0) {
-            throw new ValidationException('Subtotal tidak boleh negatif.');
+        if ($hargaSatuan < 0) {
+            throw new ValidationException('Harga satuan tidak boleh negatif.');
         }
-        if ($subtotal > self::MAKS_SUBTOTAL) {
-            throw new ValidationException('Subtotal melebihi batas yang diizinkan.');
+        if ($hargaSatuan > self::MAKS_HARGA) {
+            throw new ValidationException('Harga satuan melebihi batas yang diizinkan.');
         }
 
-        $this->subtotal = round($subtotal, 2);
+        $this->hargaSatuan = round($hargaSatuan, 2);
     }
 
     public function isValid(): bool
     {
-        return preg_match(self::POLA_ID_TRANSAKSI, $this->idTransaksi) === 1
+        return ($this->idTransaksi === null || $this->idTransaksi > 0)
             && preg_match(Produk::POLA_ID, $this->idProduk) === 1
             && $this->jumlah > 0
-            && $this->subtotal >= 0;
+            && $this->hargaSatuan >= 0;
     }
 
     public function toArray(): array
     {
-        return [
-            'id_transaksi' => $this->idTransaksi,
+        $data = [
             'id_produk'    => $this->idProduk,
             'jumlah'       => $this->jumlah,
-            'subtotal'     => $this->subtotal,
+            'harga_satuan' => $this->hargaSatuan,
         ];
+
+        if ($this->idTransaksi !== null) {
+            $data['id_transaksi'] = $this->idTransaksi;
+        }
+
+        return $data;
     }
 }
