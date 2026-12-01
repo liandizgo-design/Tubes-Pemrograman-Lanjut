@@ -3,11 +3,24 @@ declare(strict_types=1);
 
 interface TransaksiRepositoryInterface
 {
-    public function semua(): array;
+    /** @return Transaksi[] */
+    public function semua(?string $status = null): array;
 
-    public function cariById(string $id): ?Transaksi;
+    /** @return array<int, array<string, mixed>> */
+    public function daftarRingkas(?string $status = null): array;
 
-    public function simpan(Transaksi $transaksi): void;
+    /** @return array<int, array<string, mixed>> */
+    public function riwayatLengkap(?int $idTransaksi = null, ?string $kodePesanan = null): array;
 
-    public function idBerikutnya(): string;
+    public function cariById(int $id): ?Transaksi;
+
+    public function cariByKodePesanan(string $kodePesanan): ?Transaksi;
+
+    public function simpan(Transaksi $transaksi): int;
+
+    public function ubahStatus(int $idTransaksi, string $statusBaru): void;
+
+    public function batalkan(int $idTransaksi, string $keterangan = 'Pembatalan pesanan'): void;
+
+    public function kodePesananBerikutnya(): string;
 }

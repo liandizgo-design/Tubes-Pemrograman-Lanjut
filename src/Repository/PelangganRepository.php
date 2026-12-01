@@ -16,50 +16,72 @@ class PelangganRepository implements PelangganRepositoryInterface
         return array_map(fn (array $row): Pelanggan => $this->keEntity($row), $baris);
     }
 
-    public function cariByNama(string $nama): ?Pelanggan
+    public function cariById(int $id): ?Pelanggan
     {
         $row = $this->qb->table('pelanggan')
-            ->where('nama_pelanggan', '=', $nama)
+            ->where('id_pelanggan', '=', $id)
             ->first();
 
         return $row === null ? null : $this->keEntity($row);
     }
 
-    public function simpan(Pelanggan $pelanggan): void
+    public function cariByNama(string $nama): ?Pelanggan
     {
-        if ($this->cariByNama($pelanggan->getNamaPelanggan()) !== null) {
-            throw new ValidationException('Nama pelanggan sudah terdaftar.');
-        }
+        $row = $this->qb->table('pelanggan')
+            ->where('nama_pelanggan', '=', trim($nama))
+            ->first();
 
-        $this->qb->table('pelanggan')->insert($pelanggan->toArray());
+        return $row === null ? null : $this->keEntity($row);
     }
 
-    public function ubah(string $namaLama, Pelanggan $pelanggan): void
+    public function cariByTelepon(string $noTelepon): ?Pelanggan
     {
-        if ($this->cariByNama($namaLama) === null) {
+        $bersih = (string) preg_replace('/[\s\-]/', '', trim($noTelepon));
+
+        $row = $this->qb->table('pelanggan')
+            ->where('no_telepon', '=', $bersih)
+            ->first();
+
+        return $row === null ? null : $this->keEntity($row);
+    }
+
+    public function simpan(Pelanggan $pelanggan): int
+    {
+        $data = $pelanggan->toArray();
+        unset($data['id_pelanggan']);
+
+        $this->qb->table('pelanggan')->insert($data);
+        $idBaru = $this->qb->lastInsertId();
+        $pelanggan->setIdPelanggan($idBaru);
+
+        return $idBaru;
+    }
+
+    public function ubah(Pelanggan $pelanggan): void
+    {
+        $id = $pelanggan->getIdPelanggan();
+
+        if ($id === null || $this->cariById($id) === null) {
             throw new ValidationException('Pelanggan yang akan diubah tidak ditemukan.');
         }
 
-        $namaBaru = $pelanggan->getNamaPelanggan();
-
-        if ($namaBaru !== $namaLama && $this->cariByNama($namaBaru) !== null) {
-            throw new ValidationException('Nama pelanggan baru sudah dipakai.');
-        }
+        $data = $pelanggan->toArray();
+        unset($data['id_pelanggan']);
 
         $this->qb->table('pelanggan')
-            ->where('nama_pelanggan', '=', $namaLama)
-            ->update($pelanggan->toArray());
+            ->where('id_pelanggan', '=', $id)
+            ->update($data);
     }
 
-    public function hapus(string $nama): void
+    public function hapus(int $id): void
     {
-        if ($this->cariByNama($nama) === null) {
+        if ($this->cariById($id) === null) {
             throw new ValidationException('Pelanggan tidak ditemukan.');
         }
 
         $dipakai = $this->qb->table('transaksi')
             ->select(['id_transaksi'])
-            ->where('nama_pelanggan', '=', $nama)
+            ->where('id_pelanggan', '=', $id)
             ->first();
 
         if ($dipakai !== null) {
@@ -69,16 +91,18 @@ class PelangganRepository implements PelangganRepositoryInterface
         }
 
         $this->qb->table('pelanggan')
-            ->where('nama_pelanggan', '=', $nama)
+            ->where('id_pelanggan', '=', $id)
             ->delete();
     }
 
     private function keEntity(array $row): Pelanggan
     {
         return new Pelanggan(
-            $row['nama_pelanggan'],
-            $row['no_telepon'],
-            $row['alamat']
+            (string) $row['nama_pelanggan'],
+            (string) $row['no_telepon'],
+            (string) $row['alamat'],
+            $row['email'] !== null ? (string) $row['email'] : null,
+            (int) $row['id_pelanggan']
         );
     }
 }

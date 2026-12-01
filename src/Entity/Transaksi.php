@@ -3,58 +3,80 @@ declare(strict_types=1);
 
 class Transaksi extends BaseEntity
 {
-    public const METODE_OFFLINE  = 'Offline';
+    public const METODE_WEBSITE  = 'Website';
     public const METODE_WHATSAPP = 'WhatsApp';
     public const METODE_SHOPEE   = 'Shopee';
     public const METODE_TIKTOK   = 'TikTok Shop';
+    public const METODE_OFFLINE  = 'Offline';
 
     public const DAFTAR_METODE = [
-        self::METODE_OFFLINE,
+        self::METODE_WEBSITE,
         self::METODE_WHATSAPP,
         self::METODE_SHOPEE,
         self::METODE_TIKTOK,
+        self::METODE_OFFLINE,
     ];
 
-    public const MAKS_NAMA = 100;
-    public const MAKS_TOTAL = 9999999999.99;
-    public const FORMAT_TANGGAL = 'Y-m-d';
+    public const STATUS_MENUNGGU_PEMBAYARAN = 'menunggu_pembayaran';
+    public const STATUS_MENUNGGU_VERIFIKASI = 'menunggu_verifikasi';
+    public const STATUS_SELESAI             = 'selesai';
+    public const STATUS_DIBATALKAN          = 'dibatalkan';
 
-    private string $idTransaksi;
+    public const DAFTAR_STATUS = [
+        self::STATUS_MENUNGGU_PEMBAYARAN,
+        self::STATUS_MENUNGGU_VERIFIKASI,
+        self::STATUS_SELESAI,
+        self::STATUS_DIBATALKAN,
+    ];
+
+    public const POLA_KODE_PESANAN = '/^[A-Z0-9\-]{4,25}$/';
+    public const FORMAT_DATETIME = 'Y-m-d H:i:s';
+    public const FORMAT_DATE = 'Y-m-d';
+
+    private ?int $idTransaksi = null;
+    private string $kodePesanan;
+    private int $idPelanggan;
     private string $tanggalTransaksi;
-    private string $namaPelanggan;
-    private float $totalTransaksi = 0.0;
     private string $metodePenjualan;
+    private string $status;
 
     /** @var array<string, DetailTransaksi> dikunci dengan id_produk */
     private array $detail = [];
 
-    /**
-     * Bila $detail diisi, totalTransaksi dihitung ulang dari subtotal detail
-     * (nilai $totalTransaksi dari parameter ditimpa).
-     * Parameter $totalTransaksi berguna saat Repository memuat transaksi dari database.
-     */
     public function __construct(
-        string $idTransaksi,
-        string $tanggalTransaksi,
-        string $namaPelanggan,
-        string $metodePenjualan = self::METODE_OFFLINE,
-        float $totalTransaksi = 0.0,
+        string $kodePesanan,
+        int $idPelanggan,
+        ?string $tanggalTransaksi = null,
+        string $metodePenjualan = self::METODE_WEBSITE,
+        string $status = self::STATUS_MENUNGGU_PEMBAYARAN,
+        ?int $idTransaksi = null,
         array $detail = []
     ) {
         $this->setIdTransaksi($idTransaksi);
-        $this->setTanggalTransaksi($tanggalTransaksi);
-        $this->setNamaPelanggan($namaPelanggan);
+        $this->setKodePesanan($kodePesanan);
+        $this->setIdPelanggan($idPelanggan);
+        $this->setTanggalTransaksi($tanggalTransaksi ?? date(self::FORMAT_DATETIME));
         $this->setMetodePenjualan($metodePenjualan);
-        $this->setTotalTransaksi($totalTransaksi);
+        $this->setStatus($status);
 
         foreach ($detail as $item) {
             $this->tambahDetail($item);
         }
     }
 
-    public function getIdTransaksi(): string
+    public function getIdTransaksi(): ?int
     {
         return $this->idTransaksi;
+    }
+
+    public function getKodePesanan(): string
+    {
+        return $this->kodePesanan;
+    }
+
+    public function getIdPelanggan(): int
+    {
+        return $this->idPelanggan;
     }
 
     public function getTanggalTransaksi(): string
@@ -62,19 +84,14 @@ class Transaksi extends BaseEntity
         return $this->tanggalTransaksi;
     }
 
-    public function getNamaPelanggan(): string
-    {
-        return $this->namaPelanggan;
-    }
-
-    public function getTotalTransaksi(): float
-    {
-        return $this->totalTransaksi;
-    }
-
     public function getMetodePenjualan(): string
     {
         return $this->metodePenjualan;
+    }
+
+    public function getStatus(): string
+    {
+        return $this->status;
     }
 
     /** @return DetailTransaksi[] */
@@ -83,59 +100,68 @@ class Transaksi extends BaseEntity
         return array_values($this->detail);
     }
 
-    public function setIdTransaksi(string $idTransaksi): void
+    public function setIdTransaksi(?int $idTransaksi): void
     {
-        $id = strtoupper(trim($idTransaksi));
-
-        if (preg_match(DetailTransaksi::POLA_ID_TRANSAKSI, $id) !== 1) {
-            throw new ValidationException(
-                'ID transaksi harus 2-10 karakter: diawali huruf, lalu huruf kapital atau angka.'
-            );
-        }
-        if ($this->detail !== []) {
-            throw new ValidationException(
-                'ID transaksi tidak dapat diubah setelah ada detail.'
-            );
+        if ($idTransaksi !== null && $idTransaksi <= 0) {
+            throw new ValidationException('ID transaksi harus lebih dari 0.');
         }
 
-        $this->idTransaksi = $id;
+        $this->idTransaksi = $idTransaksi;
+
+        if ($idTransaksi !== null) {
+            foreach ($this->detail as $item) {
+                $item->setIdTransaksi($idTransaksi);
+            }
+        }
+    }
+
+    public function setKodePesanan(string $kodePesanan): void
+    {
+        $kode = strtoupper(trim($kodePesanan));
+
+        if (preg_match(self::POLA_KODE_PESANAN, $kode) !== 1) {
+            throw new ValidationException(
+                'Kode pesanan harus 4-25 karakter (huruf kapital, angka, atau tanda hubung).'
+            );
+        }
+
+        $this->kodePesanan = $kode;
+    }
+
+    public function setIdPelanggan(int $idPelanggan): void
+    {
+        if ($idPelanggan <= 0) {
+            throw new ValidationException('ID pelanggan harus lebih dari 0.');
+        }
+
+        $this->idPelanggan = $idPelanggan;
     }
 
     public function setTanggalTransaksi(string $tanggalTransaksi): void
     {
         $tanggal = trim($tanggalTransaksi);
-        $obj = DateTimeImmutable::createFromFormat('!' . self::FORMAT_TANGGAL, $tanggal);
 
-        if ($obj === false || $obj->format(self::FORMAT_TANGGAL) !== $tanggal) {
-            throw new ValidationException(
-                'Tanggal transaksi harus berformat YYYY-MM-DD dan valid.'
-            );
+        $dt = DateTimeImmutable::createFromFormat('!' . self::FORMAT_DATETIME, $tanggal);
+        if ($dt !== false && $dt->format(self::FORMAT_DATETIME) === $tanggal) {
+            $this->tanggalTransaksi = $tanggal;
+            return;
         }
 
-        $this->tanggalTransaksi = $tanggal;
-    }
-
-    public function setNamaPelanggan(string $namaPelanggan): void
-    {
-        $nama = $this->bersihkanTeks($namaPelanggan);
-
-        if ($nama === '') {
-            throw new ValidationException('Nama pelanggan tidak boleh kosong.');
-        }
-        if (mb_strlen($nama) > self::MAKS_NAMA) {
-            throw new ValidationException(
-                'Nama pelanggan maksimal ' . self::MAKS_NAMA . ' karakter.'
-            );
+        $dateOnly = DateTimeImmutable::createFromFormat('!' . self::FORMAT_DATE, $tanggal);
+        if ($dateOnly !== false && $dateOnly->format(self::FORMAT_DATE) === $tanggal) {
+            $this->tanggalTransaksi = $tanggal . ' 00:00:00';
+            return;
         }
 
-        $this->namaPelanggan = $nama;
+        throw new ValidationException(
+            'Tanggal transaksi harus berformat YYYY-MM-DD HH:MM:SS atau YYYY-MM-DD dan valid.'
+        );
     }
 
     public function setMetodePenjualan(string $metodePenjualan): void
     {
         $input = $this->bersihkanTeks($metodePenjualan);
 
-        // Dicocokkan tanpa membedakan huruf besar-kecil, disimpan dalam bentuk baku
         foreach (self::DAFTAR_METODE as $metode) {
             if (strcasecmp($input, $metode) === 0) {
                 $this->metodePenjualan = $metode;
@@ -149,56 +175,48 @@ class Transaksi extends BaseEntity
         );
     }
 
-    public function setTotalTransaksi(float $totalTransaksi): void
+    public function setStatus(string $status): void
     {
-        if (is_nan($totalTransaksi) || is_infinite($totalTransaksi)) {
-            throw new ValidationException('Total transaksi harus berupa angka yang valid.');
-        }
-        if ($totalTransaksi < 0) {
-            throw new ValidationException('Total transaksi tidak boleh negatif.');
-        }
-        if ($totalTransaksi > self::MAKS_TOTAL) {
-            throw new ValidationException('Total transaksi melebihi batas yang diizinkan.');
-        }
-        if ($this->detail !== [] && abs($totalTransaksi - $this->hitungTotal()) > 0.005) {
+        $nilai = strtolower(trim($status));
+
+        if (!in_array($nilai, self::DAFTAR_STATUS, true)) {
             throw new ValidationException(
-                'Total harus sama dengan jumlah subtotal detail.'
+                'Status transaksi harus salah satu dari: '
+                . implode(', ', self::DAFTAR_STATUS) . '.'
             );
         }
 
-        $this->totalTransaksi = round($totalTransaksi, 2);
+        $this->status = $nilai;
     }
 
-    /**
-     * Menambah satu baris detail. Semua pemeriksaan dilakukan sebelum
-     * data berubah, jadi bila gagal, detail dan total lama tetap utuh.
-     * Mengembalikan $this agar bisa dirangkai (method chaining, Week 2).
-     */
     public function tambahDetail(DetailTransaksi $detail): self
     {
-        if ($detail->getIdTransaksi() !== $this->idTransaksi) {
+        if (
+            $this->idTransaksi !== null
+            && $detail->getIdTransaksi() !== null
+            && $detail->getIdTransaksi() !== $this->idTransaksi
+        ) {
             throw new ValidationException(
-                "Detail milik transaksi {$detail->getIdTransaksi()}, bukan {$this->idTransaksi}."
+                "Detail milik transaksi #{$detail->getIdTransaksi()}, bukan #{$this->idTransaksi}."
             );
         }
+
         if (isset($this->detail[$detail->getIdProduk()])) {
             throw new ValidationException(
                 "Produk {$detail->getIdProduk()} sudah ada pada transaksi ini."
             );
         }
 
-        $totalBaru = $this->hitungTotal() + $detail->getSubtotal();
-        if ($totalBaru > self::MAKS_TOTAL) {
-            throw new ValidationException('Total transaksi melebihi batas yang diizinkan.');
+        if ($this->idTransaksi !== null && $detail->getIdTransaksi() === null) {
+            $detail->setIdTransaksi($this->idTransaksi);
         }
 
         $this->detail[$detail->getIdProduk()] = $detail;
-        $this->totalTransaksi = round($totalBaru, 2);
 
         return $this;
     }
 
-    /** Menjumlahkan subtotal semua detail. */
+    /** Atribut turunan (3NF): total dihitung dari detail. */
     public function hitungTotal(): float
     {
         $total = 0.0;
@@ -211,26 +229,29 @@ class Transaksi extends BaseEntity
 
     public function isValid(): bool
     {
-        return preg_match(DetailTransaksi::POLA_ID_TRANSAKSI, $this->idTransaksi) === 1
-            && $this->namaPelanggan !== ''
+        return preg_match(self::POLA_KODE_PESANAN, $this->kodePesanan) === 1
+            && $this->idPelanggan > 0
             && in_array($this->metodePenjualan, self::DAFTAR_METODE, true)
-            && ($this->detail === []
-                || abs($this->totalTransaksi - $this->hitungTotal()) < 0.005);
+            && in_array($this->status, self::DAFTAR_STATUS, true);
     }
 
-    /** Hanya kolom tabel transaksi; detail ada di tabel sendiri. */
     public function toArray(): array
     {
-        return [
-            'id_transaksi'      => $this->idTransaksi,
+        $data = [
+            'kode_pesanan'      => $this->kodePesanan,
+            'id_pelanggan'      => $this->idPelanggan,
             'tanggal_transaksi' => $this->tanggalTransaksi,
-            'nama_pelanggan'    => $this->namaPelanggan,
-            'total_transaksi'   => $this->totalTransaksi,
             'metode_penjualan'  => $this->metodePenjualan,
+            'status'            => $this->status,
         ];
+
+        if ($this->idTransaksi !== null) {
+            $data['id_transaksi'] = $this->idTransaksi;
+        }
+
+        return $data;
     }
 
-    /** Baris-baris untuk tabel detail_transaksi (dipakai Repository). */
     public function toArrayDetail(): array
     {
         return array_map(
