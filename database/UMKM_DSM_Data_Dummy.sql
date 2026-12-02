@@ -39,7 +39,6 @@ CREATE TABLE stok (
     FOREIGN KEY (id_produk) REFERENCES produk(id_produk)
 ) ENGINE=InnoDB;
 
-START TRANSACTION;
 INSERT INTO produk (id_produk, tanggal_input, nama_produk, harga) VALUES
 ('MS', '2026-10-06', 'Minyak Karo Sembiring', 65000),
 ('MTM', '2026-10-06', 'Minyak Tambar Malem', 75000),
@@ -77,7 +76,6 @@ INSERT INTO stok (id_stok, id_produk, jumlah_stok, tanggal_update) VALUES
 ('S001', 'MS', 13, '2026-10-11'),
 ('S002', 'MTM', 6, '2026-10-12'),
 ('S003', 'MK', 1, '2026-10-12');
-COMMIT;
 
 -- 1. Baca semua entitas
 SELECT * FROM produk;
@@ -126,23 +124,45 @@ FROM transaksi;
 SELECT metode_penjualan, COUNT(*) AS jumlah_transaksi, SUM(total_transaksi) AS omzet
 FROM transaksi GROUP BY metode_penjualan ORDER BY omzet DESC;
 
--- 5. CRUD pelanggan contoh; seluruh perubahan percobaan dibatalkan.
-START TRANSACTION;
+-- 5. CRUD pelanggan.
+
+-- CREATE: Menambahkan pelanggan.
 INSERT INTO pelanggan (nama_pelanggan, no_telepon, alamat)
 VALUES ('Pelanggan Uji', '080000000099', 'Balikpapan');
-UPDATE pelanggan SET alamat = 'Samarinda' WHERE nama_pelanggan = 'Pelanggan Uji';
-SELECT * FROM pelanggan WHERE nama_pelanggan = 'Pelanggan Uji';
-DELETE FROM pelanggan WHERE nama_pelanggan = 'Pelanggan Uji';
-ROLLBACK;
 
--- 6. Penguncian dan simulasi pengurangan stok (dibatalkan).
-START TRANSACTION;
-SELECT id_stok, jumlah_stok FROM stok WHERE id_stok = 'S001' FOR UPDATE;
-UPDATE stok SET jumlah_stok = jumlah_stok - 1 WHERE id_stok = 'S001' AND jumlah_stok >= 1;
-ROLLBACK;
+-- READ: Menampilkan pelanggan baru.
+SELECT * FROM pelanggan
+WHERE nama_pelanggan = 'Pelanggan Uji';
 
--- 7. Periksa konsistensi total header dan detail: hasil seharusnya kosong.
-SELECT t.id_transaksi, t.total_transaksi, SUM(d.subtotal) AS jumlah_detail
-FROM transaksi AS t JOIN detail_transaksi AS d ON d.id_transaksi = t.id_transaksi
+-- UPDATE: Mengubah alamat pelanggan.
+UPDATE pelanggan
+SET alamat = 'Samarinda'
+WHERE nama_pelanggan = 'Pelanggan Uji';
+
+-- Menampilkan hasil perubahan.
+SELECT * FROM pelanggan
+WHERE nama_pelanggan = 'Pelanggan Uji';
+
+-- DELETE: Menghapus pelanggan.
+DELETE FROM pelanggan
+WHERE nama_pelanggan = 'Pelanggan Uji';
+
+-- Memeriksa hasil penghapusan.
+SELECT * FROM pelanggan
+WHERE nama_pelanggan = 'Pelanggan Uji';
+
+-- 6. Menampilkan persediaan produk.
+
+SELECT id_stok, id_produk, jumlah_stok
+FROM stok
+WHERE id_stok = 'S001';
+
+-- 7. Periksa konsistensi total header dan detail.
+
+SELECT t.id_transaksi, t.total_transaksi,
+       SUM(d.subtotal) AS jumlah_detail
+FROM transaksi AS t
+JOIN detail_transaksi AS d
+ON d.id_transaksi = t.id_transaksi
 GROUP BY t.id_transaksi, t.total_transaksi
 HAVING t.total_transaksi <> SUM(d.subtotal);
